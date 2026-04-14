@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gestão de Banca PRO</title>
+<style>
+body{margin:0;font-family:Arial;background:#0b0b0b;color:#fff}
+.header{background:#000;color:#ffc107;padding:15px;text-align:center;font-size:20px;font-weight:bold}
+.container{padding:15px}
+.card{background:#141414;padding:15px;margin-top:15px;border-radius:20px}
+input,select{width:100%;padding:12px;margin-top:8px;background:#1f1f1f;border:none;color:#fff;border-radius:12px}
+.button{margin-top:15px;padding:15px;background:#ffc107;color:#000;text-align:center;border-radius:15px;font-weight:bold}
+.nav{position:fixed;bottom:0;width:100%;display:flex;background:#000}
+.nav button{flex:1;padding:15px;background:#000;color:#ffc107;border:none;font-weight:bold}
+.nav button.active{border-top:3px solid #ffc107}
+.hidden{display:none}
+.fab{position:fixed;bottom:80px;right:20px;background:#ffc107;width:65px;height:65px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:32px;color:#000}
+.green{color:#00ff88}.red{color:#ff4d4d}
+table{width:100%;margin-top:10px;border-collapse:collapse}
+th,td{padding:8px;font-size:12px}
+th{color:#ffc107}
+.row{display:flex;gap:10px}
+.row div{flex:1}
+</style>
+</head>
+<body>
+
+<div class="header">Gestão de Banca</div>
+
+<!-- CONFIG -->
+<div class="container screen" id="config">
+<div class="card">
+<h3>Configuração</h3>
+<label>Banca Inicial</label>
+<input id="bancaInicial">
+
+<div class="row">
+<div>
+<label>Meta + (%)</label>
+<input id="metaPos">
+</div>
+<div>
+<label>Meta - (%)</label>
+<input id="metaNeg">
+</div>
+</div>
+
+<label>Stake (%)</label>
+<input id="stakePerc">
+
+<label>Unidade</label>
+<input id="unidade" readonly>
+
+<label>Banca Atual</label>
+<input id="bancaAtual" readonly>
+
+<div class="button" id="btnSalvarConfig">Salvar</div>
+</div>
+</div>
+
+<!-- ENTRADA -->
+<div class="container screen hidden" id="entrada">
+<div class="card">
+<h3>Nova Entrada</h3>
+<input type="date" id="dataEntrada">
+<input placeholder="% Banca" id="percEntrada">
+<input placeholder="Stake" id="stakeValor" readonly>
+<input placeholder="Resultado (R$)" id="resultado">
+<select id="status">
+<option value="green">Green</option>
+<option value="red">Red</option>
+</select>
+<div class="button" id="btnSalvarEntrada">Salvar</div>
+</div>
+</div>
+
+<!-- RELATORIO -->
+<div class="container screen hidden" id="relatorio">
+<div class="card">
+<select id="mesFiltro"></select>
+<div id="totaisDia"></div>
+<table>
+<thead><tr><th>Dia</th><th>Valor</th><th>Status</th></tr></thead>
+<tbody id="tabela"></tbody>
+</table>
+</div>
+</div>
+
+<div class="fab" id="fab">+</div>
+
+<div class="nav">
+<button data-tela="config" class="active">Config</button>
+<button data-tela="entrada">Entrada</button>
+<button data-tela="relatorio">Relatório</button>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+
+let db = JSON.parse(localStorage.getItem('db')) || {config:{}, dados:{}};
+
+const bancaInicial = document.getElementById('bancaInicial');
+const stakePerc = document.getElementById('stakePerc');
+const unidade = document.getElementById('unidade');
+const bancaAtual = document.getElementById('bancaAtual');
+
+const dataEntrada = document.getElementById('dataEntrada');
+const percEntrada = document.getElementById('percEntrada');
+const stakeValor = document.getElementById('stakeValor');
+const resultado = document.getElementById('resultado');
+const status = document.getElementById('status');
+
+const mesFiltro = document.getElementById('mesFiltro');
+const tabela = document.getElementById('tabela');
+const totaisDia = document.getElementById('totaisDia');
+
+function save(){localStorage.setItem('db',JSON.stringify(db))}
+
+function trocarTela(tela){
+ document.querySelectorAll('.screen').forEach(e=>e.classList.add('hidden'));
+ document.getElementById(tela).classList.remove('hidden');
+ document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));
+ document.querySelector(`.nav button[data-tela="${tela}"]`).classList.add('active');
+ atualizar();
+}
+
+document.querySelectorAll('.nav button').forEach(btn=>{
+ btn.addEventListener('click',()=> trocarTela(btn.dataset.tela));
+});
+
+document.getElementById('fab').addEventListener('click',()=> trocarTela('entrada'));
+
+// calcular unidade
+function calcularUnidade(){
+ let banca = parseFloat(bancaInicial.value)||0;
+ let perc = parseFloat(stakePerc.value)||0;
+ unidade.value = (banca * perc / 100).toFixed(2);
+}
+
+stakePerc.addEventListener('input', calcularUnidade);
+bancaInicial.addEventListener('input', calcularUnidade);
+
+// stake entrada
+percEntrada.addEventListener('input',()=>{
+ let banca = parseFloat(bancaAtual.value || bancaInicial.value)||0;
+ let perc = parseFloat(percEntrada.value)||0;
+ stakeValor.value = (banca * perc / 100).toFixed(2);
+});
+
+// salvar config
+btnSalvarConfig.addEventListener('click',()=>{
+ db.config.bancaInicial = parseFloat(bancaInicial.value)||0;
+ db.config.stake = parseFloat(stakePerc.value)||0;
+ save();
+ atualizar();
+});
+
+// salvar entrada com impacto na banca
+btnSalvarEntrada.addEventListener('click',()=>{
+ if(!dataEntrada.value) return alert('Informe a data');
+
+ let mes = new Date(dataEntrada.value).getMonth();
+ if(!db.dados[mes]) db.dados[mes] = [];
+
+ let stake = parseFloat(stakeValor.value)||0;
+ let lucro = status.value === 'green' ? (parseFloat(resultado.value)||0) : -stake;
+
+ db.dados[mes].push({
+  data: dataEntrada.value,
+  stake,
+  resultado: lucro,
+  status: status.value
+ });
+
+ save();
+ atualizar();
+});
+
+function calcularBanca(){
+ let banca = parseFloat(db.config.bancaInicial)||0;
+ Object.values(db.dados).flat().forEach(e=>{
+  banca += e.resultado;
+ });
+ bancaAtual.value = banca.toFixed(2);
+}
+
+function atualizar(){
+ calcularBanca();
+
+ mesFiltro.innerHTML='<option value="">Mês</option>';
+ Object.keys(db.dados).forEach(m=>{
+  mesFiltro.innerHTML += `<option value="${m}">${['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][m]}</option>`;
+ });
+
+ let mes = mesFiltro.value;
+ let dadosMes = db.dados[mes] || [];
+
+ tabela.innerHTML='';
+ let dias={};
+
+ dadosMes.forEach(e=>{
+  if(!dias[e.data]) dias[e.data]=0;
+  dias[e.data]+=e.resultado;
+
+  tabela.innerHTML += `<tr>
+  <td>${e.data}</td>
+  <td>${e.resultado.toFixed(2)}</td>
+  <td class="${e.status==='green'?'green':'red'}">${e.status}</td>
+  </tr>`;
+ });
+
+ let html='';
+ Object.keys(dias).forEach(d=>{
+  html += `<div>${d}: ${dias[d].toFixed(2)}</div>`;
+ });
+
+ totaisDia.innerHTML = html;
+}
+
+mesFiltro.addEventListener('change', atualizar);
+
+atualizar();
+
+});
+</script>
+
+</body>
+</html>
